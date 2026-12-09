@@ -1,0 +1,823 @@
+openapi: 3.0.3
+info:
+  title: Zoology Marketplace API
+  version: 0.1.0
+  description: |
+    API интернет-магазина сети «Зоология».
+    Покрывает: коммерцию (корм/товары, самовывоз, онлайн-оплата),
+    маркетплейс объявлений о животных, запись к ветеринару,
+    донаты приютам, партнёрские программы, интеграцию с 1С,
+    курьерские службы, платёжные шлюзы, программу лояльности и рекомендации.
+  contact: { name: Zoology Team }
+servers:
+  - url: https://api.zoology.example/v1
+    description: Production
+  - url: https://sandbox.api.zoology.example/v1
+    description: Sandbox
+
+tags:
+  - name: Auth
+  - name: Users
+  - name: Catalog
+  - name: Stores
+  - name: Orders
+  - name: Payments
+  - name: Delivery
+  - name: Animals
+  - name: Vet
+  - name: Services
+  - name: Donations
+  - name: Partners
+  - name: Loyalty
+  - name: Recommendations
+  - name: Search
+  - name: Integration1C
+  - name: Webhooks
+
+security:
+  - bearerAuth: []
+
+paths:
+  # ---------- AUTH ----------
+  /auth/register:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Регистрация (покупатель / заводчик / ветклиника / приют)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } } }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Логин по телефону/email + OTP или паролю
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login, password]
+              properties:
+                login:    { type: string }
+                password: { type: string, format: password }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } } }
+
+  /users/me:
+    get:
+      tags: [Users]
+      summary: Текущий пользователь и его роль
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
+    patch:
+      tags: [Users]
+      summary: Обновить профиль
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/User' }
+      responses:
+        '200': { description: Updated }
+
+  # ---------- CATALOG ----------
+  /catalog/products:
+    get:
+      tags: [Catalog]
+      security: []
+      summary: Список товаров (корм, аксессуары)
+      parameters:
+        - { name: q,            in: query, schema: { type: string } }
+        - { name: tag,          in: query, schema: { type: string }, description: тег (корм/игрушки/лекарства/...) }
+        - { name: animalType,   in: query, schema: { type: string, enum: [cat, dog, bird, rodent, fish, reptile, other] } }
+        - { name: storeId,      in: query, schema: { type: string } }
+        - { name: inStock,      in: query, schema: { type: boolean } }
+        - { name: minPrice,     in: query, schema: { type: number } }
+        - { name: maxPrice,     in: query, schema: { type: number } }
+        - { name: page,         in: query, schema: { type: integer, default: 1 } }
+        - { name: pageSize,     in: query, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Product' } }
+                  total: { type: integer }
+  /catalog/products/{id}:
+    get:
+      tags: [Catalog]
+      security: []
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Product' } } } }
+  /catalog/tags:
+    get:
+      tags: [Catalog]
+      security: []
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { type: string } } } } }
+
+  # ---------- STORES / MAP ----------
+  /stores:
+    get:
+      tags: [Stores]
+      security: []
+      summary: Карта магазинов (Яндекс/Google/2ГИС)
+      parameters:
+        - { name: city, in: query, schema: { type: string } }
+        - { name: lat,  in: query, schema: { type: number } }
+        - { name: lng,  in: query, schema: { type: number } }
+        - { name: radiusKm, in: query, schema: { type: number } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Store' }
+
+  # ---------- ORDERS (COMMERCE) ----------
+  /orders:
+    post:
+      tags: [Orders]
+      summary: Создать заказ товаров (по умолчанию самовывоз + онлайн-оплата)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateOrderRequest' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+    get:
+      tags: [Orders]
+      summary: Мои заказы
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Order' } } } } }
+
+  /orders/{id}:
+    get:
+      tags: [Orders]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+  /orders/{id}/cancel:
+    post:
+      tags: [Orders]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Cancelled }
+
+  # ---------- PAYMENTS ----------
+  /payments:
+    post:
+      tags: [Payments]
+      summary: Инициализировать оплату (провайдер выбирается на сервере/по параметру)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [orderId, provider]
+              properties:
+                orderId:  { type: string }
+                provider: { type: string, enum: [yookassa, tinkoff, sber, sbp, cloudpayments] }
+                amount:   { type: number }
+                returnUrl: { type: string, format: uri }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  paymentId:  { type: string }
+                  status:     { type: string, enum: [pending, paid, failed, refunded] }
+                  confirmUrl: { type: string, format: uri }
+  /payments/{id}:
+    get:
+      tags: [Payments]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  status: { type: string, enum: [pending, paid, failed, refunded] }
+                  provider: { type: string }
+
+  # ---------- DELIVERY ----------
+  /delivery/quote:
+    post:
+      tags: [Delivery]
+      summary: Расчёт доставки (курьерская служба)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [toAddress, weight, items]
+              properties:
+                toAddress: { $ref: '#/components/schemas/Address' }
+                weight:    { type: number }
+                items:     { type: array, items: { type: object, properties: { productId: {type: string}, qty: {type: integer} } } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  price:    { type: number }
+                  currency: { type: string }
+                  etaMinutes: { type: integer }
+  /delivery/{orderId}/track:
+    get:
+      tags: [Delivery]
+      parameters: [{ name: orderId, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string }
+                  checkpoints: { type: array, items: { type: object, properties: { at: {type: string, format: date-time}, text: {type: string} } } }
+
+  # ---------- ANIMALS (MARKETPLACE ADS) ----------
+  /animals:
+    get:
+      tags: [Animals]
+      security: []
+      summary: Объявления о продаже животных (по типу Avito)
+      parameters:
+        - { name: species,   in: query, schema: { type: string } }
+        - { name: breed,     in: query, schema: { type: string } }
+        - { name: city,      in: query, schema: { type: string } }
+        - { name: minPrice,  in: query, schema: { type: number } }
+        - { name: maxPrice,  in: query, schema: { type: number } }
+        - { name: page,      in: query, schema: { type: integer, default: 1 } }
+        - { name: pageSize,  in: query, schema: { type: integer, default: 20 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AnimalAd' } } } } }
+    post:
+      tags: [Animals]
+      summary: Создать объявление (заводчик-любитель / профи)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnimalAd' }
+      responses:
+        '201': { description: Created }
+  /animals/{id}:
+    get:
+      tags: [Animals]
+      security: []
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AnimalAd' } } } }
+  /animals/{id}/promote:
+    post:
+      tags: [Animals]
+      summary: Продвижение объявления (только заводчик-профи)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan]
+              properties:
+                plan: { type: string, enum: [basic, top, premium] }
+                days: { type: integer, default: 7 }
+      responses:
+        '202': { description: Accepted }
+
+  # ---------- VET ----------
+  /vet/clinics:
+    get:
+      tags: [Vet]
+      security: []
+      parameters:
+        - { name: city, in: query, schema: { type: string } }
+        - { name: lat,  in: query, schema: { type: number } }
+        - { name: lng,  in: query, schema: { type: number } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/VetClinic' } } } } }
+  /vet/appointments:
+    post:
+      tags: [Vet]
+      summary: Запись к ветеринару (в партнёрскую клинику)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clinicId, petId, slot]
+              properties:
+                clinicId: { type: string }
+                petId:    { type: string }
+                slot:     { type: string, format: date-time }
+                reason:   { type: string }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Appointment' } } } }
+    get:
+      tags: [Vet]
+      summary: Мои записи
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Appointment' } } } } }
+
+  # ---------- SERVICES ----------
+  /services:
+    get:
+      tags: [Services]
+      security: []
+      summary: Услуги для животных (груминг, передержка, выгул, дрессировка)
+      parameters:
+        - { name: type, in: query, schema: { type: string, enum: [grooming, boarding, walking, training, other] } }
+        - { name: city, in: query, schema: { type: string } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Service' } } } } }
+
+  # ---------- DONATIONS ----------
+  /shelters:
+    get:
+      tags: [Donations]
+      security: []
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Shelter' } } } } }
+  /donations:
+    post:
+      tags: [Donations]
+      summary: Разовый донат приюту
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DonationRequest' }
+      responses:
+        '201': { description: Created }
+  /donations/subscriptions:
+    post:
+      tags: [Donations]
+      summary: Оформить подписку (регулярный донат)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DonationRequest' }
+      responses:
+        '201': { description: Created }
+    delete:
+      tags: [Donations]
+      summary: Отменить подписку
+      parameters:
+        - { name: subscriptionId, in: query, required: true, schema: { type: string } }
+      responses:
+        '204': { description: Deleted }
+
+  # ---------- PARTNERS ----------
+  /partners:
+    post:
+      tags: [Partners]
+      summary: Заявка на партнёрство (ветклиника / приют)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, name, city, contacts]
+              properties:
+                type:     { type: string, enum: [vet_clinic, shelter] }
+                name:     { type: string }
+                city:     { type: string }
+                address:  { $ref: '#/components/schemas/Address' }
+                contacts: { type: object }
+                docs:     { type: array, items: { type: string, format: uri } }
+      responses:
+        '201': { description: Created }
+
+  # ---------- LOYALTY ----------
+  /loyalty/balance:
+    get:
+      tags: [Loyalty]
+      summary: Баланс бонусов и уровень лояльности
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  points: { type: integer }
+                  tier:   { type: string, enum: [bronze, silver, gold, platinum] }
+  /loyalty/history:
+    get:
+      tags: [Loyalty]
+      responses:
+        '200': { description: OK }
+
+  # ---------- RECOMMENDATIONS ----------
+  /recommendations:
+    get:
+      tags: [Recommendations]
+      summary: Персональные рекомендации товаров
+      parameters:
+        - { name: context, in: query, schema: { type: string, enum: [home, product, cart, checkout] } }
+        - { name: limit,   in: query, schema: { type: integer, default: 10 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Product' } } } } }
+
+  # ---------- SEARCH ----------
+  /search:
+    get:
+      tags: [Search]
+      security: []
+      summary: Единый поиск (товары + объявления + услуги + клиники)
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+        - { name: types, in: query, schema: { type: string }, description: 'products,animals,services,clinics' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  products: { type: array, items: { $ref: '#/components/schemas/Product' } }
+                  animals:  { type: array, items: { $ref: '#/components/schemas/AnimalAd' } }
+                  services: { type: array, items: { $ref: '#/components/schemas/Service' } }
+                  clinics:  { type: array, items: { $ref: '#/components/schemas/VetClinic' } }
+
+  # ---------- 1C INTEGRATION ----------
+  /integration/1c/products:
+    get:
+      tags: [Integration1C]
+      summary: Выгрузка номенклатуры из 1С (по delta-синхронизации)
+      parameters:
+        - { name: updatedSince, in: query, schema: { type: string, format: date-time } }
+        - { name: page,         in: query, schema: { type: integer, default: 1 } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Product1C' } } } } }
+    post:
+      tags: [Integration1C]
+      summary: Отправить товар из 1С (upsert)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Product1C' }
+      responses:
+        '202': { description: Accepted }
+
+  /integration/1c/stock:
+    post:
+      tags: [Integration1C]
+      summary: Обновление остатков по магазинам
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: object
+                required: [storeId, sku, qty]
+                properties:
+                  storeId: { type: string }
+                  sku:     { type: string }
+                  qty:     { type: number }
+      responses:
+        '202': { description: Accepted }
+
+  /integration/1c/invoices:
+    post:
+      tags: [Integration1C]
+      summary: Приём накладных от 1С
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [number, date, storeId, items]
+              properties:
+                number:  { type: string }
+                date:    { type: string, format: date }
+                storeId: { type: string }
+                items:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      sku: { type: string }
+                      qty: { type: number }
+                      price: { type: number }
+      responses:
+        '202': { description: Accepted }
+
+  /integration/1c/orders/{id}:
+    get:
+      tags: [Integration1C]
+      summary: Передача заказа в 1С (или получение статуса)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+
+  /integration/1c/payments:
+    post:
+      tags: [Integration1C]
+      summary: Проведение платежей в 1С (callback на успешную оплату)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentId, orderId, amount, provider, status]
+              properties:
+                paymentId: { type: string }
+                orderId:   { type: string }
+                amount:    { type: number }
+                provider:  { type: string }
+                status:    { type: string, enum: [paid, refunded] }
+      responses:
+        '202': { description: Accepted }
+
+  /integration/1c/health:
+    get:
+      tags: [Integration1C]
+      summary: Health-check канала интеграции
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { status: {type: string}, lastSync: {type: string, format: date-time} } } } } }
+
+  # ---------- WEBHOOKS ----------
+  /webhooks/payments/{provider}:
+    post:
+      tags: [Webhooks]
+      security: []
+      summary: Колбэк от платёжной системы
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: OK }
+  /webhooks/delivery/{provider}:
+    post:
+      tags: [Webhooks]
+      security: []
+      summary: Колбэк от курьерской службы
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: OK }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+
+  schemas:
+    Address:
+      type: object
+      properties:
+        city:    { type: string }
+        street:  { type: string }
+        house:   { type: string }
+        apt:     { type: string }
+        lat:     { type: number }
+        lng:     { type: number }
+        comment: { type: string }
+
+    RegisterRequest:
+      type: object
+      required: [role, name, phone]
+      properties:
+        role:  { type: string, enum: [buyer, breeder_amateur, breeder_pro, vet_clinic, shelter] }
+        name:  { type: string }
+        phone: { type: string }
+        email: { type: string, format: email }
+        password: { type: string, format: password }
+
+    AuthResponse:
+      type: object
+      properties:
+        token:        { type: string }
+        refreshToken: { type: string }
+        user:         { $ref: '#/components/schemas/User' }
+
+    User:
+      type: object
+      properties:
+        id:    { type: string }
+        role:  { type: string, enum: [buyer, breeder_amateur, breeder_pro, vet_clinic, shelter, admin] }
+        name:  { type: string }
+        phone: { type: string }
+        email: { type: string, format: email }
+        pets:
+          type: array
+          items:
+            type: object
+            properties:
+              id:      { type: string }
+              species: { type: string }
+              breed:   { type: string }
+              name:    { type: string }
+
+    Product:
+      type: object
+      properties:
+        id:         { type: string }
+        sku:        { type: string, description: код из 1С }
+        name:       { type: string }
+        description: { type: string }
+        price:      { type: number }
+        currency:   { type: string, default: RUB }
+        tags:       { type: array, items: { type: string } }
+        animalTypes: { type: array, items: { type: string } }
+        images:     { type: array, items: { type: string, format: uri } }
+        stockByStore:
+          type: array
+          items:
+            type: object
+            properties:
+              storeId: { type: string }
+              qty:     { type: number }
+
+    Product1C:
+      allOf:
+        - $ref: '#/components/schemas/Product'
+        - type: object
+          properties:
+            deleted:  { type: boolean }
+            updatedAt: { type: string, format: date-time }
+
+    Store:
+      type: object
+      properties:
+        id:       { type: string }
+        name:     { type: string }
+        city:     { type: string }
+        address:  { type: string }
+        lat:      { type: number }
+        lng:      { type: number }
+        workHours: { type: string }
+        mapLinks:
+          type: object
+          properties:
+            yandex: { type: string, format: uri }
+            google: { type: string, format: uri }
+            gis2:   { type: string, format: uri }
+
+    OrderItem:
+      type: object
+      required: [productId, qty]
+      properties:
+        productId: { type: string }
+        qty:       { type: integer, minimum: 1 }
+        price:     { type: number }
+
+    CreateOrderRequest:
+      type: object
+      required: [items, fulfillment]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/OrderItem' } }
+        fulfillment:
+          type: object
+          required: [type]
+          properties:
+            type:    { type: string, enum: [pickup, delivery] }
+            storeId: { type: string, description: если pickup }
+            address: { $ref: '#/components/schemas/Address' }
+        paymentProvider: { type: string }
+        comment:         { type: string }
+
+    Order:
+      type: object
+      properties:
+        id:         { type: string }
+        number:     { type: string }
+        status:     { type: string, enum: [created, paid, assembling, ready, delivered, cancelled] }
+        items:      { type: array, items: { $ref: '#/components/schemas/OrderItem' } }
+        total:      { type: number }
+        currency:   { type: string }
+        fulfillment: { type: object }
+        payment:
+          type: object
+          properties:
+            provider: { type: string }
+            status:   { type: string }
+        createdAt:  { type: string, format: date-time }
+
+    AnimalAd:
+      type: object
+      properties:
+        id:          { type: string }
+        authorId:    { type: string }
+        species:     { type: string }
+        breed:       { type: string }
+        ageMonths:   { type: integer }
+        sex:         { type: string, enum: [male, female] }
+        price:       { type: number }
+        currency:    { type: string, default: RUB }
+        city:        { type: string }
+        description: { type: string }
+        photos:      { type: array, items: { type: string, format: uri } }
+        documents:   { type: array, items: { type: string, format: uri } }
+        promoted:    { type: boolean }
+        status:      { type: string, enum: [draft, moderation, active, sold, archived] }
+
+    VetClinic:
+      type: object
+      properties:
+        id:        { type: string }
+        name:      { type: string }
+        city:      { type: string }
+        address:   { $ref: '#/components/schemas/Address' }
+        phones:    { type: array, items: { type: string } }
+        services:  { type: array, items: { type: string } }
+        rating:    { type: number }
+
+    Appointment:
+      type: object
+      properties:
+        id:       { type: string }
+        clinicId: { type: string }
+        petId:    { type: string }
+        slot:     { type: string, format: date-time }
+        status:   { type: string, enum: [pending, confirmed, done, cancelled] }
+
+    Service:
+      type: object
+      properties:
+        id:       { type: string }
+        type:     { type: string, enum: [grooming, boarding, walking, training, other] }
+        name:     { type: string }
+        city:     { type: string }
+        price:    { type: number }
+        provider: { type: string }
+
+    Shelter:
+      type: object
+      properties:
+        id:      { type: string }
+        name:    { type: string }
+        city:    { type: string }
+        description: { type: string }
+        animals:
+          type: array
+          items:
+            type: object
+            properties:
+              id:    { type: string }
+              name:  { type: string }
+              photo: { type: string, format: uri }
+
+    DonationRequest:
+      type: object
+      required: [shelterId, amount]
+      properties:
+        shelterId: { type: string }
+        amount:    { type: number }
+        currency:  { type: string, default: RUB }
+        recurring:
+          type: object
+          properties:
+            period: { type: string, enum: [monthly, weekly] }
+        provider:  { type: string }
