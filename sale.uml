@@ -1,0 +1,30 @@
+@startuml
+actor Покупатель
+participant "Web/App" as Client
+participant "API Gateway" as Gateway
+participant "Order Service" as Order
+participant "Payment Service" as Pay
+participant "Payment Gateway (ЮKassa)" as PG
+participant "1C Integration Service" as 1C
+
+Покупатель -> Client: Оформление заказа (корзина, выбор самовывоза)
+Client -> Gateway: POST /orders
+Gateway -> Order: Создание заказа
+Order -> 1C: (Асинхронно) Резерв товара
+Order --> Gateway: Возврат OrderID
+Gateway --> Client: Заказ создан, ожидает оплаты
+
+Client -> Gateway: POST /payments (orderId, provider)
+Gateway -> Pay: Инициализация платежа
+Pay -> PG: Создание транзакции
+PG --> Pay: Ссылка на оплату (confirmUrl)
+Pay --> Gateway: Данные транзакции
+Gateway --> Client: Редирект на оплату
+
+Покупатель -> PG: Ввод карты и оплата
+PG -> Gateway: Webhook (Payment Success)
+Gateway -> Pay: Обновление статуса (paid)
+Pay -> Order: Обновление статуса заказа (paid)
+Order -> 1C: (Асинхронно) Передача факта оплаты
+Order --> Client: Уведомление об успешной оплате
+@enduml

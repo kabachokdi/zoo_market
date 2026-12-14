@@ -1,0 +1,29 @@
+@startuml
+actor Заводчик
+participant "API Gateway" as Gateway
+participant "Moderation Service" as Mod
+participant "Neural Net (Фото)" as AI
+participant "Ветбаза (Ветпаспорт)" as Vet
+actor "Модератор" as Admin
+
+Заводчик -> Gateway: POST /animals (Создание объявления)
+Gateway -> Mod: Запуск проверки
+Mod -> Mod: Проверка пользователя (не в блок-листе)
+Mod -> Mod: Проверка текста на стоп-слова
+
+par Параллельные проверки
+    Mod -> AI: Анализ фотографий
+    AI --> Mod: Результат (OK / Нарушение)
+else
+    Mod -> Vet: Проверка ветпаспорта
+    Vet --> Mod: Результат (OK / Нарушение)
+end
+
+alt Нарушения найдены
+    Mod -> Заводчик: Автоотказ с указанием причины
+else Нарушений нет
+    Mod -> Admin: Отправка на ручную проверку
+    Admin -> Mod: Одобрение (или ручной отказ)
+    Mod -> Заводчик: Объявление опубликовано
+end
+@enduml
